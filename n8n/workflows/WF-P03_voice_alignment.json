@@ -1,0 +1,204 @@
+{
+  "id": "creatorosWFP03Voc",
+  "name": "WF-P03 Voice & Word-Level Alignment",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "manual-trigger-wfp03",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -980,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "exec-trigger-wfp03",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -980,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json || {};\nconst pid = (raw.data && raw.data.project_id) || raw.project_id || 1;\nconst tts_provider = raw.tts_provider || 'auto';\nconst voice_id = raw.voice_id || '';\nconst speech_speed = Number(raw.speech_speed || 1.05);\nreturn [{ json: { project_id: pid, tts_provider, voice_id, speech_speed } }];"
+      },
+      "id": "resolve-pid-wfp03",
+      "name": "Resolve Project ID",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -740,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/tools/philosophy/tts",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ project_id: $json.project_id, tts_provider: $json.tts_provider || 'auto', voice_id: $json.voice_id || '', speech_speed: $json.speech_speed || 1.05 }) }}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "id": "tts-wfp03",
+      "name": "Generate Voice MP3",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -480,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/tools/philosophy/align",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ project_id: $('Resolve Project ID').first().json.project_id, model_size: 'base' }) }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "align-wfp03",
+      "name": "Word-Level Align (Whisper)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/tools/philosophy/audio-plan",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ project_id: $('Resolve Project ID').first().json.project_id }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "audio-plan-wfp03",
+      "name": "Build BGM & Hook SFX Plan",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        40,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "creatorosWFP04Vis",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "call-wfp04",
+      "name": "Execute WF-P04 Visual Director",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        300,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Resolve Project ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Resolve Project ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Project ID": {
+      "main": [
+        [
+          {
+            "node": "Generate Voice MP3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Voice MP3": {
+      "main": [
+        [
+          {
+            "node": "Word-Level Align (Whisper)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Word-Level Align (Whisper)": {
+      "main": [
+        [
+          {
+            "node": "Build BGM & Hook SFX Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build BGM & Hook SFX Plan": {
+      "main": [
+        [
+          {
+            "node": "Execute WF-P04 Visual Director",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "creatoros"
+    },
+    {
+      "name": "module-2-philosophy"
+    }
+  ]
+}

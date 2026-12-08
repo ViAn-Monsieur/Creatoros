@@ -1,0 +1,312 @@
+{
+  "id": "QQVozyqZLjvmgBGs",
+  "name": "WF-03 Content Agent",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "manual-trigger-wf03",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1180,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "exec-trigger-wf03",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -1180,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:8001/tools/db/selected?limit=5&only_pending=true",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "fetch-selected-wf03",
+      "name": "Fetch Selected Articles (SQLite)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -940,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Nhan du lieu tu SQLite (pending selected articles).\nlet payload = {};\ntry { payload = $input.first().json; } catch (e) { payload = {}; }\n\nlet articles = (payload.data && payload.data.selected_articles)\n  || payload.selected_articles\n  || [];\n\nif (!Array.isArray(articles) || articles.length === 0) {\n  return [];\n}\n\nreturn articles.map((a) => ({\n  json: {\n    run_id: a.run_id || payload.run_id || `run-wf03-${Date.now()}`,\n    selected_article_id: a.selected_article_id || null,\n    topic: a.topic || 'AI & Cong nghe',\n    source_name: a.source_name || 'Web',\n    source_url: a.source_url || '',\n    title: a.title || '',\n    verified_summary: a.verified_summary || ''\n  }\n}));"
+      },
+      "id": "split-articles-node",
+      "name": "Split Selected Articles",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -700,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "loop-articles-wf03",
+      "name": "Loop Over Articles",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Ban la Content Agent (Bien tap vien & Dao dien noi dung AI) cua CreatorOS Studio.\nKhach hang muc tieu: doc gia tre Viet Nam quan tam den {{ $json.topic }}, thich thong tin chinh xac, sac sao, de hieu.\n\nDu lieu da duoc Research Agent xac minh:\n- Tieu de goc: {{ $json.title }}\n- Nguon chinh thong: {{ $json.source_name }} ({{ $json.source_url }})\n- Tom tat xac minh: {{ $json.verified_summary }}\n\nQUY TAC BAT BUOC (GROUNDING):\n- CHI su dung su kien, con so co trong du lieu tren. TUYET DOI KHONG bia dat chi tiet hay nguon moi.\n- Viet tieng Viet co dau tu nhien, chuyen nghiep, khong dung ky tu rac.\n\nHay san xuat tron bo 7 truong dong bo:\n1. title: Tieu de thu hut, ro trong tam (duoi 90 ky tu).\n2. article_post: Bai viet 350-500 chu, gom 3 doan (Mo bai Hook -> Phan tich su kien & y nghia thuc tien -> Ket bai dat cau hoi tuong tac).\n3. summary: Caption ngan 2-3 cau (60-120 chu) dung cho Telegram/Facebook/TikTok.\n4. video_script_json: Kich ban video doc 45-60 giay, gom 4-5 scene theo cau truc [Scene 1: Hook 5-8s -> Scene 2-3: Noi dung chinh 25-35s -> Scene 4: Tac dong/Goc nhin 10s -> Scene 5: CTA 5s]. Moi scene gom: scene_no (int), duration_sec (number), narration (loi doc tu nhien khong chua URL/ky hieu), visual_suggestion (goi y canh quay/hinh anh).\n5. podcast_segment: Doan dan podcast 180-250 chu, giong van noi chuyen nghiep, di thang vao su kien chinh, neu day du boi canh, so lieu va tac dong thuc tien. TUYET DOI KHONG viet cau chao mo dau (nhu 'Xin chao...') va KHONG viet cau chao ket (nhu 'Cam on/Hen gap lai...'), KHONG doc URL hay hashtag.\n6. hashtags: 5-7 hashtag lien quan (cach nhau boi dau cach).\n7. citations: Mang URL nguon trich dan, bat buoc bao gom {{ $json.source_url }}.\n\nChi tra ve DUY NHAT JSON dung schema, KHONG them giai thich ngoai JSON.",
+        "hasOutputParser": true
+      },
+      "id": "content-agent-node",
+      "name": "Content Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.1,
+      "position": [
+        -200,
+        60
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0.45,
+          "maxOutputTokens": 4096
+        }
+      },
+      "id": "gemini-chat-model-wf03",
+      "name": "Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        -280,
+        280
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "creatoros-gemini",
+          "name": "CreatorOS Gemini API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\"type\": \"object\", \"properties\": {\"title\": {\"type\": \"string\"}, \"article_post\": {\"type\": \"string\"}, \"summary\": {\"type\": \"string\"}, \"video_script_json\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"scene_no\": {\"type\": \"integer\"}, \"duration_sec\": {\"type\": \"number\"}, \"narration\": {\"type\": \"string\"}, \"visual_suggestion\": {\"type\": \"string\"}}, \"required\": [\"scene_no\", \"duration_sec\", \"narration\", \"visual_suggestion\"]}}, \"podcast_segment\": {\"type\": \"string\"}, \"hashtags\": {\"type\": \"string\"}, \"citations\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}}, \"required\": [\"title\", \"article_post\", \"summary\", \"video_script_json\", \"podcast_segment\", \"hashtags\", \"citations\"]}"
+      },
+      "id": "structured-output-parser",
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        -100,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Chuan hoa dau ra tu Content Agent & cham diem chat luong chi tiet\nconst raw = $input.first().json;\nconst src = $('Loop Over Articles').first().json;\n\nlet d = raw.output !== undefined ? raw.output : raw;\nif (typeof d === 'string') {\n  const cleaned = d.replace(/```json\\s*/gi, '').replace(/```/g, '').trim();\n  try {\n    d = JSON.parse(cleaned);\n  } catch (e) {\n    d = {};\n  }\n}\n\nlet citations = Array.isArray(d.citations) ? d.citations : [];\nif (citations.length === 0 && src.source_url) {\n  citations = [src.source_url];\n}\n\nconst videoScript = Array.isArray(d.video_script_json) ? d.video_script_json : [];\nconst articlePost = (d.article_post || '').trim();\nconst summary = (d.summary || '').trim();\nconst podcastSegment = (d.podcast_segment || '').trim();\nconst totalNarrationWords = videoScript.map((s) => (s.narration || '').split(/\\s+/).filter(Boolean).length).reduce((a, b) => a + b, 0);\n\nconst issues = [];\nif (articlePost.length < 250) issues.push('article_post qua ngan');\nif (summary.length < 40) issues.push('summary qua ngan');\nif (videoScript.length < 3) issues.push('video_script it hon 3 scene');\nif (totalNarrationWords < 45) issues.push('loi doc video hoi ngan');\nif (podcastSegment.length < 100) issues.push('podcast_segment qua ngan');\nif (citations.length < 1) issues.push('thieu citations');\n\nreturn [{\n  json: {\n    run_id: src.run_id,\n    selected_article_id: src.selected_article_id,\n    title: d.title || src.title || 'Tin tuc AI',\n    article_post: articlePost,\n    summary,\n    video_script_json: videoScript,\n    podcast_segment: podcastSegment,\n    hashtags: d.hashtags || '',\n    citations,\n    quality_check: issues.length === 0 ? 'PASS' : 'WARN',\n    quality_issues: issues\n  }\n}];"
+      },
+      "id": "quality-check-node",
+      "name": "Normalize & Quality Check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        100,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/tools/db/contents",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [$json] }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "save-content-wf03",
+      "name": "Save Content to SQLite",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        340,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "creatorosWF04Med",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "call-wf04-node",
+      "name": "Execute WF-04 Media Production",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        -180,
+        -160
+      ]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Selected Articles (SQLite)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Fetch Selected Articles (SQLite)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Selected Articles (SQLite)": {
+      "main": [
+        [
+          {
+            "node": "Split Selected Articles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Selected Articles": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Articles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Articles": {
+      "main": [
+        [
+          {
+            "node": "Execute WF-04 Media Production",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Content Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Content Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Content Agent",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Content Agent": {
+      "main": [
+        [
+          {
+            "node": "Normalize & Quality Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize & Quality Check": {
+      "main": [
+        [
+          {
+            "node": "Save Content to SQLite",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Content to SQLite": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Articles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "creatoros"
+    },
+    {
+      "name": "chained"
+    }
+  ]
+}

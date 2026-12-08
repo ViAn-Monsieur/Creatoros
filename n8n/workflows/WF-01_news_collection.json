@@ -1,0 +1,328 @@
+{
+  "id": "WrPBGyyVOrrEWS9b",
+  "name": "WF-01 News Collection",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "manual-trigger-wf01",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1120,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger-wf01",
+      "name": "Schedule Trigger (6h)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -1120,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const now = new Date();\nconst runId = `run-${now.toISOString().replace(/[:.]/g, '-').slice(0, 19)}`;\nconst topic = 'AI & Cong nghe';\n\nconst sources = [\n  { source_name: 'VnExpress', rss_url: 'https://vnexpress.net/rss/so-hoa.rss' },\n  { source_name: 'Tuoi Tre', rss_url: 'https://tuoitre.vn/rss/cong-nghe.rss' },\n  { source_name: 'Dan Tri', rss_url: 'https://dantri.com.vn/rss/cong-nghe.rss' }\n];\n\nreturn sources.map((s) => ({\n  json: {\n    run_id: runId,\n    topic,\n    source_name: s.source_name,\n    rss_url: s.rss_url\n  }\n}));"
+      },
+      "id": "init-sources-wf01",
+      "name": "Init Run & RSS Sources",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.rss_url }}",
+        "options": {}
+      },
+      "id": "rss-feed-read-wf01",
+      "name": "RSS Feed Read",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [
+        -640,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "maxItems": 9
+      },
+      "id": "limit-items-wf01",
+      "name": "Limit 9 Articles",
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        -420,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/tools/extract",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ url: $json.link, source_name: $json.creator || 'RSS', rss_title: $json.title || '', rss_summary: $json.contentSnippet || $json.content || '', rss_published_at: $json.isoDate || $json.pubDate || null, download_images: false, max_content_chars: 2500 }) }}",
+        "options": {
+          "timeout": 25000
+        }
+      },
+      "id": "extract-article-wf01",
+      "name": "Extract Article (FastAPI)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -200,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1500,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const initData = $('Init Run & RSS Sources').first().json;\nconst items = $input.all();\n\nconst articles = [];\nfor (const item of items) {\n  const resp = item.json;\n  if (!resp || resp.status === 'error' || !resp.data || !resp.data.source_url) {\n    continue;\n  }\n  const d = resp.data;\n  articles.push({\n    source_name: d.source_name || 'Web',\n    source_url: d.source_url,\n    title: d.title || '',\n    description: d.description || '',\n    content: (d.content || '').slice(0, 1500),\n    published_at: d.published_at || null,\n    images: d.images || []\n  });\n}\n\nreturn [{\n  json: {\n    run_id: initData.run_id,\n    topic: initData.topic,\n    articles,\n    save_to_db: true\n  }\n}];"
+      },
+      "id": "format-dedup-payload-wf01",
+      "name": "Prepare Dedup Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        20,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/tools/dedup",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ run_id: $json.run_id, articles: $json.articles, save_to_db: true }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "dedup-save-wf01",
+      "name": "Dedup & Save SQLite",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "has-unique-articles",
+              "leftValue": "={{ $json.data.unique_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-has-articles-wf01",
+      "name": "Has New Articles?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        460,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const initData = $('Init Run & RSS Sources').first().json;\nconst dedup = $input.first().json.data || {};\nreturn [{\n  json: {\n    run_id: initData.run_id,\n    topic: initData.topic,\n    unique_count: dedup.unique_count || 0,\n    duplicates_removed: dedup.duplicates_removed || 0,\n    articles: dedup.unique_articles || []\n  }\n}];"
+      },
+      "id": "output-for-wf02",
+      "name": "Prepare Output for WF-02",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "CHUqOaVlEfWKs5nd",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "call-wf02-node",
+      "name": "Execute WF-02 Research Agent",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        940,
+        -80
+      ]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Init Run & RSS Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger (6h)": {
+      "main": [
+        [
+          {
+            "node": "Init Run & RSS Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Init Run & RSS Sources": {
+      "main": [
+        [
+          {
+            "node": "RSS Feed Read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RSS Feed Read": {
+      "main": [
+        [
+          {
+            "node": "Limit 9 Articles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limit 9 Articles": {
+      "main": [
+        [
+          {
+            "node": "Extract Article (FastAPI)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Article (FastAPI)": {
+      "main": [
+        [
+          {
+            "node": "Prepare Dedup Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Dedup Payload": {
+      "main": [
+        [
+          {
+            "node": "Dedup & Save SQLite",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dedup & Save SQLite": {
+      "main": [
+        [
+          {
+            "node": "Has New Articles?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has New Articles?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Output for WF-02",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Prepare Output for WF-02": {
+      "main": [
+        [
+          {
+            "node": "Execute WF-02 Research Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "creatoros"
+    },
+    {
+      "name": "chained"
+    }
+  ]
+}

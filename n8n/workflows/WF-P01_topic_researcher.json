@@ -1,0 +1,284 @@
+{
+  "id": "creatorosWFP01Top",
+  "name": "WF-P01 Philosophy Topic & Hook Researcher",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "manual-trigger-wfp01",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1120,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "creatoros-philosophy-start",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-wfp01",
+      "name": "Webhook (From Streamlit)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1120,
+        80
+      ],
+      "webhookId": "creatoros-philosophy-start"
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:8001/tools/philosophy/topics/recent?limit=30",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "fetch-recent-wfp01",
+      "name": "Fetch Recent Topics (Dedup)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -860,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const recentData = $input.first().json.data || {};\nconst recentTitles = (recentData.topics || []).map((t) => `${t.title_vi} (${t.title_en})`);\n\nlet seedTopic = '';\nlet layoutPreset = 'fullscreen_9_16';\nlet subtitleStyle = 'yellow_highlight';\ntry {\n  const wh = $('Webhook (From Streamlit)').first().json;\n  const body = wh.body || wh || {};\n  seedTopic = body.seed_topic || '';\n  layoutPreset = body.layout_preset || layoutPreset;\n  subtitleStyle = body.subtitle_style || subtitleStyle;\n} catch (e) {}\n\nreturn [{\n  json: {\n    run_id: `phil-${Date.now()}`,\n    seed_topic: seedTopic,\n    layout_preset: layoutPreset,\n    subtitle_style: subtitleStyle,\n    recent_titles: JSON.stringify(recentTitles)\n  }\n}];"
+      },
+      "id": "prep-topic-input-wfp01",
+      "name": "Prepare Researcher Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -620,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Ban la Topic & Hook Researcher cho kenh video ngan triet hoc doi song & tam ly hoc CreatorOS.\n\nDanh sach chu de DA LAM (TUYET DOI KHONG TRUNG): {{ $json.recent_titles }}\nGoi y tu nguoi dung (neu co): {{ $json.seed_topic || 'Tu chon 1 hoc thuyet tam ly/triet hoc cuc ky cuon hut va cham cam xuc' }}\n\nNhiem vu:\nChon 1 hoc thuyet tam ly hoc, hieu ung nhan thuc hoac triet ly doi song sau sac (VD: The Last Meeting Theory, Spotlight Effect, Amor Fati, Ikigai, Hedgehog Dilemma, Sonder, Zeigarnik Effect...).\nTra ve DUY NHAT JSON dung schema:\n- title_vi: Ten tieng Viet ngan gon, giau chat tho\n- title_en: Ten tieng Anh chuan quoc te\n- category: psychology | philosophy | reflection\n- core_angle: Goc tiep can cam xuc 1-2 cau\n- mood: melancholic | hopeful | contemplative | stoic\n- hook_prefix: 'Hom nay chung ta noi ve...' (co dau tieng Viet)\n- hook_teasers: Mang 8-10 ten hoc thuyet/chu de moi ngan gon de luot nhanh Slot Machine (ket thuc bang title_vi)",
+        "hasOutputParser": true
+      },
+      "id": "topic-agent-wfp01",
+      "name": "Topic & Hook Researcher Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.1,
+      "position": [
+        -340,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0.6,
+          "maxOutputTokens": 2048
+        }
+      },
+      "id": "gemini-wfp01",
+      "name": "Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        -440,
+        220
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "creatoros-gemini",
+          "name": "CreatorOS Gemini API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\"type\": \"object\", \"properties\": {\"title_vi\": {\"type\": \"string\"}, \"title_en\": {\"type\": \"string\"}, \"category\": {\"type\": \"string\"}, \"core_angle\": {\"type\": \"string\"}, \"mood\": {\"type\": \"string\"}, \"hook_prefix\": {\"type\": \"string\"}, \"hook_teasers\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}}, \"required\": [\"title_vi\", \"title_en\", \"category\", \"core_angle\", \"mood\", \"hook_prefix\", \"hook_teasers\"]}"
+      },
+      "id": "parser-wfp01",
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        -220,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json;\nconst ctx = $('Prepare Researcher Input').first().json;\nlet d = raw.output !== undefined ? raw.output : raw;\nif (typeof d === 'string') {\n  const cleaned = d.replace(/```json\\s*/gi, '').replace(/```/g, '').trim();\n  d = JSON.parse(cleaned);\n}\nreturn [{\n  json: {\n    run_id: ctx.run_id,\n    title_vi: d.title_vi || 'Thuyết Cuộc Gặp Cuối Cùng',\n    title_en: d.title_en || 'The Last Meeting Theory',\n    category: d.category || 'philosophy',\n    core_angle: d.core_angle || '',\n    mood: d.mood || 'contemplative',\n    hook_prefix: d.hook_prefix || 'Hôm nay chúng ta nói về...',\n    hook_teasers: Array.isArray(d.hook_teasers) ? d.hook_teasers : [],\n    layout_preset: ctx.layout_preset,\n    subtitle_style: ctx.subtitle_style\n  }\n}];"
+      },
+      "id": "norm-wfp01",
+      "name": "Normalize Topic Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -60,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/tools/philosophy/topics",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "save-topic-wfp01",
+      "name": "Save Topic (SQLite)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        180,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "creatorosWFP02Scr",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "call-wfp02",
+      "name": "Execute WF-P02 Scriptwriter",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        420,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Recent Topics (Dedup)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook (From Streamlit)": {
+      "main": [
+        [
+          {
+            "node": "Fetch Recent Topics (Dedup)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Recent Topics (Dedup)": {
+      "main": [
+        [
+          {
+            "node": "Prepare Researcher Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Researcher Input": {
+      "main": [
+        [
+          {
+            "node": "Topic & Hook Researcher Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Topic & Hook Researcher Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Topic & Hook Researcher Agent",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Topic & Hook Researcher Agent": {
+      "main": [
+        [
+          {
+            "node": "Normalize Topic Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Topic Output": {
+      "main": [
+        [
+          {
+            "node": "Save Topic (SQLite)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Topic (SQLite)": {
+      "main": [
+        [
+          {
+            "node": "Execute WF-P02 Scriptwriter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "creatoros"
+    },
+    {
+      "name": "module-2-philosophy"
+    }
+  ]
+}

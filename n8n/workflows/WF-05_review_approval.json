@@ -1,0 +1,177 @@
+{
+  "id": "creatorosWF05Rev",
+  "name": "WF-05 Review & Approval",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "manual-trigger-wf05",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -760,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "exec-trigger-wf05",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -760,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:8001/tools/db/review-queue?status=PENDING_REVIEW&limit=10",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "fetch-pending-wf05",
+      "name": "Fetch Pending Review Queue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -500,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "has-pending",
+              "leftValue": "={{ $json.data.count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-pending-wf05",
+      "name": "Has Pending Items?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -260,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json.data || {};\nconst items = data.items || [];\nconst lines = items.map((i) => `- [#${i.content_id}] ${i.title}`);\nconst message = `🎬 CreatorOS: Có ${items.length} bài mới đã tạo xong Video/Podcast và đang chờ bạn duyệt!\\n\\n` + lines.join('\\n') + `\\n\\n👉 Mở Dashboard duyệt bài: http://localhost:8501`;\nreturn [{ json: { pending_count: items.length, dashboard_url: 'http://localhost:8501', chat_id: $env.TELEGRAM_CHAT_ID || '', notification_text: message } }];"
+      },
+      "id": "build-notify-wf05",
+      "name": "Build Review Notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.notification_text }}",
+        "additionalFields": {}
+      },
+      "id": "telegram-notify-wf05",
+      "name": "Telegram: Notify Reviewer",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        260,
+        -80
+      ],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Pending Review Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Fetch Pending Review Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Pending Review Queue": {
+      "main": [
+        [
+          {
+            "node": "Has Pending Items?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Pending Items?": {
+      "main": [
+        [
+          {
+            "node": "Build Review Notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Build Review Notification": {
+      "main": [
+        [
+          {
+            "node": "Telegram: Notify Reviewer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "creatoros"
+    },
+    {
+      "name": "chained"
+    }
+  ]
+}

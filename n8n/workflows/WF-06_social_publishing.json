@@ -1,0 +1,473 @@
+{
+  "id": "creatorosWF06Pub",
+  "name": "WF-06 Social Publishing",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "creatoros-publish",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-wf06",
+      "name": "Webhook (From Streamlit)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1120,
+        -80
+      ],
+      "webhookId": "creatoros-publish"
+    },
+    {
+      "parameters": {},
+      "id": "manual-trigger-wf06",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1120,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json;\nconst body = raw.body || raw;\nreturn [{\n  json: {\n    content_id: body.content_id || 1,\n    platform: body.platform || 'telegram',\n    chat_id: body.chat_id || $env.TELEGRAM_CHAT_ID || ''\n  }\n}];"
+      },
+      "id": "parse-req-wf06",
+      "name": "Parse Publish Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=http://host.docker.internal:8001/tools/db/review-queue?content_id={{ $json.content_id }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "check-approval-wf06",
+      "name": "Check Approval Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -640,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "is-approved",
+              "leftValue": "={{ ['APPROVED', 'PUBLISHED'].includes($json.data.items[0].approval_status) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-approved-wf06",
+      "name": "Is Approved by Human?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -400,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Parse Publish Request').first().json.platform }}",
+                    "rightValue": "telegram",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "telegram"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Parse Publish Request').first().json.platform }}",
+                    "rightValue": "discord",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "discord"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "switch-platform-wf06",
+      "name": "Route By Platform",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        -140,
+        -60
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const req = $('Parse Publish Request').first().json;\nconst item = ($input.first().json.data.items || [])[0] || {};\nconst citations = (item.citations || []).slice(0, 3).map((u) => `- ${u}`).join('\\n');\nconst text = `📰 ${item.title || 'Tin tuc CreatorOS'}\\n\\n${item.article_post || item.summary || ''}\\n\\n${item.hashtags || ''}\\n\\nNguồn:\\n${citations}`.slice(0, 4000);\n\n// Chuyen duong dan Windows sang duong dan mount /data trong container n8n\nconst winVideo = (item.media && item.media.video && item.media.video.file_path) || '';\nlet containerVideoPath = '';\nif (winVideo) {\n  const fileName = winVideo.split(/[\\\\/]/).pop();\n  if (fileName) {\n    containerVideoPath = `/data/media/video/${fileName}`;\n  }\n}\n\nreturn [{\n  json: {\n    content_id: item.content_id || req.content_id,\n    chat_id: req.chat_id || $env.TELEGRAM_CHAT_ID || '',\n    title: item.title || '',\n    telegram_text: text,\n    has_video: Boolean(containerVideoPath),\n    container_video_path: containerVideoPath\n  }\n}];"
+      },
+      "id": "prep-telegram-wf06",
+      "name": "Prepare Telegram Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        140,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.telegram_text }}",
+        "additionalFields": {}
+      },
+      "id": "telegram-send-article-wf06",
+      "name": "Telegram: Send Article",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        380,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "has-video-mp4",
+              "leftValue": "={{ $('Prepare Telegram Payload').first().json.has_video }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-video-wf06",
+      "name": "Has Video MP4?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        620,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $('Prepare Telegram Payload').first().json.container_video_path }}",
+        "options": {}
+      },
+      "id": "read-video-wf06",
+      "name": "Read Video File (/data)",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        860,
+        -300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "sendVideo",
+        "chatId": "={{ $('Prepare Telegram Payload').first().json.chat_id }}",
+        "binaryData": true,
+        "binaryPropertyName": "data",
+        "additionalFields": {
+          "caption": "={{ '🎬 ' + $('Prepare Telegram Payload').first().json.title }}"
+        }
+      },
+      "id": "telegram-send-video-wf06",
+      "name": "Telegram: Send Video MP4",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        -300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/tools/db/publish-log",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ content_id: $('Prepare Telegram Payload').first().json.content_id, platform: 'telegram', status: 'SUCCESS', external_id: String($('Telegram: Send Article').first().json.result?.message_id || ''), published_url: 'telegram://chat/' + $('Prepare Telegram Payload').first().json.chat_id }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "log-telegram-wf06",
+      "name": "Log Telegram Publish (SQLite)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1340,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/tools/publish/discord",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ content_id: $('Parse Publish Request').first().json.content_id }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "pub-discord-wf06",
+      "name": "Publish to Discord",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        140,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/tools/publish/export",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ content_id: $('Parse Publish Request').first().json.content_id, platform: $('Parse Publish Request').first().json.platform }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "export-publish-wf06",
+      "name": "Export Platform Package",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        140,
+        140
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook (From Streamlit)": {
+      "main": [
+        [
+          {
+            "node": "Parse Publish Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Parse Publish Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Publish Request": {
+      "main": [
+        [
+          {
+            "node": "Check Approval Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Approval Status": {
+      "main": [
+        [
+          {
+            "node": "Is Approved by Human?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Approved by Human?": {
+      "main": [
+        [
+          {
+            "node": "Route By Platform",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Route By Platform": {
+      "main": [
+        [
+          {
+            "node": "Prepare Telegram Payload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Publish to Discord",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Export Platform Package",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Telegram Payload": {
+      "main": [
+        [
+          {
+            "node": "Telegram: Send Article",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram: Send Article": {
+      "main": [
+        [
+          {
+            "node": "Has Video MP4?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Video MP4?": {
+      "main": [
+        [
+          {
+            "node": "Read Video File (/data)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Telegram Publish (SQLite)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Video File (/data)": {
+      "main": [
+        [
+          {
+            "node": "Telegram: Send Video MP4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram: Send Video MP4": {
+      "main": [
+        [
+          {
+            "node": "Log Telegram Publish (SQLite)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "creatoros"
+    },
+    {
+      "name": "chained"
+    }
+  ]
+}

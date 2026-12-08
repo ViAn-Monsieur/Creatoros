@@ -1,0 +1,375 @@
+{
+  "id": "CHUqOaVlEfWKs5nd",
+  "name": "WF-02 Research Agent",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "manual-trigger-wf02",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1140,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "exec-trigger-wf02",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -1140,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:8001/tools/db/raw?limit=15",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "fetch-raw-db-wf02",
+      "name": "Fetch Raw Articles (SQLite)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -900,
+        -80
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Nhan du lieu tu WF-01 hoac tu SQLite (Manual Trigger). Fallback 3 tin mau neu DB rong.\nlet payload = {};\ntry { payload = $input.first().json; } catch (e) { payload = {}; }\n\nlet runId = payload.run_id || `run-wf02-${Date.now()}`;\nlet topic = payload.topic || 'AI & Cong nghe';\nlet articles = payload.articles || (payload.data && payload.data.articles) || [];\n\nif (!Array.isArray(articles) || articles.length === 0) {\n  articles = [\n    {\n      source_name: \"VnExpress\",\n      source_url: \"https://vnexpress.net/ha-noi-trien-khai-tram-quan-trac-khong-khi-470123.html\",\n      title: \"Ha Noi trien khai tram quan trac khong khi khu vuc phia Tay\",\n      description: \"Ha Noi lap dat them 5 tram quan trac chat luong khong khi tu dong tai cac cua ngo phia Tay thanh pho.\",\n      published_at: \"2026-11-30T08:00:00+07:00\"\n    },\n    {\n      source_name: \"Tuoi Tre\",\n      source_url: \"https://tuoitre.vn/ha-noi-them-5-tram-quan-trac-khong-khi-20261130.htm\",\n      title: \"Ha Noi them 5 tram quan trac khong khi truoc cao diem mua kho\",\n      description: \"So Tai nguyen va Moi truong Ha Noi cho biet cac tram moi se van hanh tu dau thang 12.\",\n      published_at: \"2026-11-30T09:30:00+07:00\"\n    },\n    {\n      source_name: \"Thanh Nien\",\n      source_url: \"https://thanhnien.vn/ai-ho-tro-giao-duc-2026.htm\",\n      title: \"Ung dung AI trong giang day dai hoc nam 2026\",\n      description: \"Nhieu truong dai hoc trien khai tro ly AI ho tro sinh vien nghien cuu va thuc hanh.\",\n      published_at: \"2026-11-30T10:00:00+07:00\"\n    }\n  ];\n}\n\nconst compact = articles.slice(0, 15).map((a) => ({\n  source_name: a.source_name,\n  source_url: a.source_url,\n  title: a.title,\n  description: (a.description || a.content_preview || '').slice(0, 400),\n  published_at: a.published_at || ''\n}));\n\nreturn [{ json: { run_id: runId, topic, input: JSON.stringify(compact) } }];"
+      },
+      "id": "prepare-input-wf02",
+      "name": "Prepare Agent Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Ban la Research Agent cua studio tin tuc CreatorOS. Chu de uu tien: {{ $json.topic }}.\n\nDuoi day la danh sach tin tho da loc trung so bo:\n{{ $json.input }}\n\nNhiem vu:\n1. Loc trung lan cuoi (cac tin cung su kien chi giu 1 bai tu nguon uy tin nhat).\n2. Neu bai nao qua ngan hoac can xac minh them chi tiet, ban co the goi tool `extract_article_detail` voi `url` cua bai do.\n3. Chon toi da 5 tin dang chu y nhat theo chu de {{ $json.topic }}.\n4. Voi moi tin duoc chon, viet `verified_summary` 2-3 cau dua tren du lieu co that, cham `reliability_score` (0.0-1.0), ghi `selection_reason` ngan gon. Giu nguyen `source_url` goc.\n\nChi tra ve JSON object dung schema {\"selected_articles\": [...], \"total_candidates\": N, \"duplicates_removed\": M}, KHONG them van ban ngoai JSON.",
+        "hasOutputParser": true
+      },
+      "id": "research-agent-node",
+      "name": "Research Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.1,
+      "position": [
+        -380,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0.2,
+          "maxOutputTokens": 4096
+        }
+      },
+      "id": "gemini-chat-model",
+      "name": "Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        -520,
+        220
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "creatoros-gemini",
+          "name": "CreatorOS Gemini API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toolDescription": "Trich xuat noi dung day du tu mot URL bai bao khi can xac minh chi tiet hon.",
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/tools/extract",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ url: $fromAI('url', 'URL bai bao can doc chi tiet', 'string'), max_content_chars: 1500 }) }}"
+      },
+      "id": "extract-tool-wf02",
+      "name": "extract_article_detail",
+      "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
+      "typeVersion": 1.1,
+      "position": [
+        -340,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\"type\": \"object\", \"properties\": {\"selected_articles\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"source_name\": {\"type\": \"string\"}, \"source_url\": {\"type\": \"string\"}, \"title\": {\"type\": \"string\"}, \"verified_summary\": {\"type\": \"string\"}, \"reliability_score\": {\"type\": \"number\"}, \"selection_reason\": {\"type\": \"string\"}}, \"required\": [\"source_name\", \"source_url\", \"title\", \"verified_summary\", \"reliability_score\", \"selection_reason\"]}}, \"total_candidates\": {\"type\": \"integer\"}, \"duplicates_removed\": {\"type\": \"integer\"}}, \"required\": [\"selected_articles\", \"total_candidates\", \"duplicates_removed\"]}"
+      },
+      "id": "structured-output-parser",
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        -160,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Chuan hoa dau ra tu AI Agent (ho tro ca object lan markdown JSON string)\nconst raw = $input.first().json;\nconst ctx = $('Prepare Agent Input').first().json;\n\nlet parsed = raw.output !== undefined ? raw.output : raw;\nif (typeof parsed === 'string') {\n  const cleaned = parsed.replace(/```json\\s*/gi, '').replace(/```/g, '').trim();\n  try {\n    parsed = JSON.parse(cleaned);\n  } catch (e) {\n    parsed = { selected_articles: [] };\n  }\n}\n\nlet selected = [];\nif (Array.isArray(parsed)) {\n  selected = parsed;\n} else if (parsed && Array.isArray(parsed.selected_articles)) {\n  selected = parsed.selected_articles;\n}\n\nreturn [{\n  json: {\n    run_id: ctx.run_id,\n    topic: ctx.topic,\n    selected_articles: selected,\n    total_selected: selected.length\n  }\n}];"
+      },
+      "id": "normalize-output-wf02",
+      "name": "Normalize Agent Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -120,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/tools/db/selected",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ run_id: $json.run_id, topic: $json.topic, selected_articles: $json.selected_articles || [] }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "save-selected-wf02",
+      "name": "Save Selected to SQLite",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        120,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "has-selected-saved",
+              "leftValue": "={{ $json.data.saved_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-saved-wf02",
+      "name": "Has Selected Articles?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        340,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const norm = $('Normalize Agent Output').first().json;\nconst saved = $input.first().json.data || {};\nreturn [{\n  json: {\n    run_id: norm.run_id,\n    topic: norm.topic,\n    saved_count: saved.saved_count || 0\n  }\n}];"
+      },
+      "id": "prep-wf03-trigger",
+      "name": "Prepare Input for WF-03",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        -60
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "QQVozyqZLjvmgBGs",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "call-wf03-node",
+      "name": "Execute WF-03 Content Agent",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        800,
+        -60
+      ]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Raw Articles (SQLite)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Raw Articles (SQLite)": {
+      "main": [
+        [
+          {
+            "node": "Prepare Agent Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Prepare Agent Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Agent Input": {
+      "main": [
+        [
+          {
+            "node": "Research Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Research Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "extract_article_detail": {
+      "ai_tool": [
+        [
+          {
+            "node": "Research Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Research Agent",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Research Agent": {
+      "main": [
+        [
+          {
+            "node": "Normalize Agent Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Agent Output": {
+      "main": [
+        [
+          {
+            "node": "Save Selected to SQLite",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Selected to SQLite": {
+      "main": [
+        [
+          {
+            "node": "Has Selected Articles?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Selected Articles?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Input for WF-03",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Prepare Input for WF-03": {
+      "main": [
+        [
+          {
+            "node": "Execute WF-03 Content Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "creatoros"
+    },
+    {
+      "name": "chained"
+    }
+  ]
+}

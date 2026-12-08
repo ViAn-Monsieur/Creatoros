@@ -1,0 +1,279 @@
+{
+  "id": "creatorosWFP04Vis",
+  "name": "WF-P04 Visual Director & Asset Agent",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "manual-trigger-wfp04",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1120,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "exec-trigger-wfp04",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -1120,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json || {};\nconst pid = (raw.data && raw.data.project_id) || raw.project_id || 1;\nreturn [{ json: { project_id: pid } }];"
+      },
+      "id": "resolve-pid-wfp04",
+      "name": "Resolve Project ID",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=http://host.docker.internal:8001/tools/philosophy/projects/{{ $json.project_id }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "load-proj-wfp04",
+      "name": "Load Project & Segments",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -640,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Ban la Visual Director (Dao dien hinh anh) cua CreatorOS Philosophy Studio.\nChu de: {{ $json.data.title_vi }} ({{ $json.data.title_en }})\nMood: {{ $json.data.mood }}\nDanh sach phan canh (segments):\n{{ JSON.stringify($json.data.segments || []) }}\n\nNhiem vu:\n1. Thiet ke 1 chuoi `style_bible` thong nhat bang TIENG ANH cho toan bo video (VD: '35mm film photography, melancholic moody lighting, muted teal and warm sunset tones, poetic silhouette, soft grain, vertical 9:16').\n2. Voi moi phan canh trong segments, viet 1 prompt hinh anh an du bang TIENG ANH (`visual_prompts`) giu cung bang mau va tham my dien anh.\n\nTra ve DUY NHAT JSON dung schema {\"style_bible\": \"...\", \"visual_prompts\": [\"...\"]}.",
+        "hasOutputParser": true
+      },
+      "id": "visual-agent-wfp04",
+      "name": "Visual Director Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.1,
+      "position": [
+        -360,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0.5,
+          "maxOutputTokens": 2048
+        }
+      },
+      "id": "gemini-wfp04",
+      "name": "Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        -460,
+        220
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "creatoros-gemini",
+          "name": "CreatorOS Gemini API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\"type\": \"object\", \"properties\": {\"style_bible\": {\"type\": \"string\"}, \"visual_prompts\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}}, \"required\": [\"style_bible\", \"visual_prompts\"]}"
+      },
+      "id": "parser-wfp04",
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        -220,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json;\nconst pid = $('Resolve Project ID').first().json.project_id;\nlet d = raw.output !== undefined ? raw.output : raw;\nif (typeof d === 'string') {\n  const cleaned = d.replace(/```json\\s*/gi, '').replace(/```/g, '').trim();\n  d = JSON.parse(cleaned);\n}\nreturn [{\n  json: {\n    project_id: pid,\n    style_bible: d.style_bible || '35mm film photography, moody lighting, vertical 9:16',\n    visual_prompts: Array.isArray(d.visual_prompts) ? d.visual_prompts : [],\n    visual_provider_mode: d.visual_provider_mode || 'hybrid'\n  }\n}];"
+      },
+      "id": "norm-wfp04",
+      "name": "Normalize Visual Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -60,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/tools/philosophy/assets/fetch",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "fetch-assets-wfp04",
+      "name": "Fetch & Build Storyboard Assets",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        180,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "creatorosWFP05Ren",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "call-wfp05",
+      "name": "Execute WF-P05 Auto-Editor",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        440,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Resolve Project ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Resolve Project ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Project ID": {
+      "main": [
+        [
+          {
+            "node": "Load Project & Segments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Project & Segments": {
+      "main": [
+        [
+          {
+            "node": "Visual Director Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Visual Director Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Visual Director Agent",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Visual Director Agent": {
+      "main": [
+        [
+          {
+            "node": "Normalize Visual Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Visual Plan": {
+      "main": [
+        [
+          {
+            "node": "Fetch & Build Storyboard Assets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch & Build Storyboard Assets": {
+      "main": [
+        [
+          {
+            "node": "Execute WF-P05 Auto-Editor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "creatoros"
+    },
+    {
+      "name": "module-2-philosophy"
+    }
+  ]
+}

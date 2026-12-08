@@ -1,0 +1,279 @@
+{
+  "id": "creatorosWFP02Scr",
+  "name": "WF-P02 Philosophy 4-Act Scriptwriter",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "manual-trigger-wfp02",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1120,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "exec-trigger-wfp02",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -1120,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json || {};\nconst pid = (raw.data && raw.data.project_id) || raw.project_id || raw.topic_id || 1;\nreturn [{ json: { project_id: pid } }];"
+      },
+      "id": "resolve-pid-wfp02",
+      "name": "Resolve Project ID",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=http://host.docker.internal:8001/tools/philosophy/projects/{{ $json.project_id }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "load-project-wfp02",
+      "name": "Load Project Details",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -640,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Ban la Bien kich Triet hoc & Tam ly hoc cho video ngan (TikTok/Reels/Shorts 45-75 giay, 160-250 tu).\n\nThong tin chu de:\n- Ten tieng Viet: {{ $json.data.title_vi }}\n- Ten tieng Anh: {{ $json.data.title_en }}\n- Goc tiep can: {{ $json.data.core_angle }}\n- Mood: {{ $json.data.mood }}\n- Hook mo dau: {{ $json.data.hook_prefix }}\n\nHay viet kich ban 4 HOI chuan nhip noi Podcast am ap (CHIA CAU NGAN 10-18 TU, su dung dau phay ',', dau cham '.' va dau ba cham '...' de tao nhip tho va khoang lang tu nhien cho giong doc AI, giau hinh anh, sau sac, KHONG sao rong, KHONG doc URL):\n- Hoi 1 (act=1): Dat van de / cau hoi cham tam ly nguoi nghe.\n- Hoi 2 (act=2): Giai thich cot loi hoc thuyet (dan nguon triet gia/nha tam ly hoac an du de hieu).\n- Hoi 3 (act=3): 1-2 vi du doi thuong gan gui (tinh yeu, cong viec, noi so, thoi gian).\n- Hoi 4 (act=4): Cau ket chiem nghiem / chua lanh de lai du am.\n\nYeu cau JSON:\n- topic_id: {{ $json.data.project_id }}\n- hook_voice_line: Cau mo dau theo cong thuc '{{ $json.data.hook_prefix }} {{ $json.data.title_en }}, hay {{ $json.data.title_vi }}.'\n- full_narration: Toan bo loi binh lien mach 160-250 tu (da gom hook_voice_line + 4 hoi, cac cau ngan 10-18 tu co ',', '.' va '...' tao nhip tho tu nhien)\n- segments: Mang 6-8 phan canh ngan (10-22 tu/canh), moi canh co:\n  * act (1-4)\n  * text (cau ngan 10-18 tu, nhip tho tu nhien voi ',', '.', '...')\n  * emotion (curious|reflective|emotional|healing)\n  * preferred_visual_type (ai_image | stock_video | stock_image — xen ke hop ly: canh truu tuong dung ai_image, canh doi thuong/chuyen dong dung stock_video)\n  * visual_metaphor (mo ta hinh anh an du bang TIENG ANH)\n  * stock_keywords (mang 2-3 tu khoa tieng Anh ngan gon de tim Pexels/Pixabay)\n  * camera_motion (zoom_in|zoom_out|pan_left|pan_right)\n- social_caption: Caption ngan + 5 hashtag chuan TikTok/Reels\n\nChi tra ve DUY NHAT JSON dung schema.",
+        "hasOutputParser": true
+      },
+      "id": "scriptwriter-agent-wfp02",
+      "name": "4-Act Scriptwriter Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.1,
+      "position": [
+        -360,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0.55,
+          "maxOutputTokens": 4096
+        }
+      },
+      "id": "gemini-wfp02",
+      "name": "Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        -460,
+        220
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "creatoros-gemini",
+          "name": "CreatorOS Gemini API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\"type\": \"object\", \"properties\": {\"topic_id\": {\"type\": \"integer\"}, \"hook_voice_line\": {\"type\": \"string\"}, \"full_narration\": {\"type\": \"string\"}, \"segments\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"act\": {\"type\": \"integer\"}, \"text\": {\"type\": \"string\"}, \"emotion\": {\"type\": \"string\"}, \"preferred_visual_type\": {\"type\": \"string\"}, \"visual_metaphor\": {\"type\": \"string\"}, \"stock_keywords\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}, \"camera_motion\": {\"type\": \"string\"}}, \"required\": [\"act\", \"text\", \"emotion\", \"preferred_visual_type\", \"visual_metaphor\", \"stock_keywords\", \"camera_motion\"]}}, \"social_caption\": {\"type\": \"string\"}}, \"required\": [\"topic_id\", \"hook_voice_line\", \"full_narration\", \"segments\", \"social_caption\"]}"
+      },
+      "id": "parser-wfp02",
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        -220,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json;\nconst proj = $('Load Project Details').first().json.data;\nlet d = raw.output !== undefined ? raw.output : raw;\nif (typeof d === 'string') {\n  const cleaned = d.replace(/```json\\s*/gi, '').replace(/```/g, '').trim();\n  d = JSON.parse(cleaned);\n}\nreturn [{\n  json: {\n    topic_id: proj.project_id,\n    hook_voice_line: d.hook_voice_line || `${proj.hook_prefix} ${proj.title_vi}.`,\n    full_narration: d.full_narration || '',\n    segments: Array.isArray(d.segments) ? d.segments : [],\n    social_caption: d.social_caption || `${proj.title_vi} #philosophy #reflection #psychology`\n  }\n}];"
+      },
+      "id": "norm-wfp02",
+      "name": "Normalize Script Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -60,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/tools/philosophy/scripts",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "save-script-wfp02",
+      "name": "Save 4-Act Script (SQLite)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        180,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "creatorosWFP03Voc",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "call-wfp03",
+      "name": "Execute WF-P03 Voice & Alignment",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        420,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Resolve Project ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Resolve Project ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Project ID": {
+      "main": [
+        [
+          {
+            "node": "Load Project Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Project Details": {
+      "main": [
+        [
+          {
+            "node": "4-Act Scriptwriter Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "4-Act Scriptwriter Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "4-Act Scriptwriter Agent",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4-Act Scriptwriter Agent": {
+      "main": [
+        [
+          {
+            "node": "Normalize Script Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Script Output": {
+      "main": [
+        [
+          {
+            "node": "Save 4-Act Script (SQLite)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save 4-Act Script (SQLite)": {
+      "main": [
+        [
+          {
+            "node": "Execute WF-P03 Voice & Alignment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "creatoros"
+    },
+    {
+      "name": "module-2-philosophy"
+    }
+  ]
+}

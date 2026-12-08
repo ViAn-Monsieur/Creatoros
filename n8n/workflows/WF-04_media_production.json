@@ -1,0 +1,319 @@
+{
+  "id": "creatorosWF04Med",
+  "name": "WF-04 Media Production",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "manual-trigger-wf04",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1180,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "exec-trigger-wf04",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -1180,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:8001/tools/db/contents-for-media?limit=5&only_pending=true",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "fetch-contents-wf04",
+      "name": "Fetch Contents For Media",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -940,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json.data || {};\nconst contents = data.contents || [];\nif (contents.length === 0) {\n  return [];\n}\nreturn contents.map((c) => ({ json: c }));"
+      },
+      "id": "split-contents-wf04",
+      "name": "Split Contents",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "loop-media-wf04",
+      "name": "Loop Sequential (Batch=1)",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/tools/media/tts",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ run_id: $json.run_id, content_id: $json.content_id, text: $json.narration_text, voice: 'vi-VN-HoaiMyNeural', output_name: 'content_' + $json.content_id }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "tts-wf04",
+      "name": "Generate TTS (Edge-TTS)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -220,
+        40
+      ],
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/tools/media/srt",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ run_id: $('Loop Sequential (Batch=1)').first().json.run_id, content_id: $('Loop Sequential (Batch=1)').first().json.content_id, audio_path: $json.data.audio_path, model_size: 'base' }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "srt-wf04",
+      "name": "Generate Subtitles (faster-whisper)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        20,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/tools/media/video",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ run_id: $('Loop Sequential (Batch=1)').first().json.run_id, content_id: $('Loop Sequential (Batch=1)').first().json.content_id, title: $('Loop Sequential (Batch=1)').first().json.title, audio_path: $('Generate TTS (Edge-TTS)').first().json.data.audio_path, srt_path: $json.data.srt_path, image_urls: $('Loop Sequential (Batch=1)').first().json.image_urls || [] }) }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "video-wf04",
+      "name": "Render Video MP4 (FFmpeg)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $('Split Contents').all();\nconst first = items[0] ? items[0].json : {};\nconst ids = items.map((i) => i.json.content_id).filter(Boolean);\nreturn [{\n  json: {\n    run_id: first.run_id || `run-pod-${Date.now()}`,\n    content_ids: ids\n  }\n}];"
+      },
+      "id": "prep-podcast-wf04",
+      "name": "Prepare Podcast Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -220,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/tools/media/podcast",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ run_id: $json.run_id, content_ids: $json.content_ids, voice: 'vi-VN-HoaiMyNeural' }) }}",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "podcast-wf04",
+      "name": "Render Podcast MP3 (FFmpeg)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        40,
+        -160
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "creatorosWF05Rev",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "call-wf05-node",
+      "name": "Execute WF-05 Review & Approval",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        300,
+        -160
+      ]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Contents For Media",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Fetch Contents For Media",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Contents For Media": {
+      "main": [
+        [
+          {
+            "node": "Split Contents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Contents": {
+      "main": [
+        [
+          {
+            "node": "Loop Sequential (Batch=1)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Sequential (Batch=1)": {
+      "main": [
+        [
+          {
+            "node": "Prepare Podcast Payload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Generate TTS (Edge-TTS)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate TTS (Edge-TTS)": {
+      "main": [
+        [
+          {
+            "node": "Generate Subtitles (faster-whisper)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Subtitles (faster-whisper)": {
+      "main": [
+        [
+          {
+            "node": "Render Video MP4 (FFmpeg)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render Video MP4 (FFmpeg)": {
+      "main": [
+        [
+          {
+            "node": "Loop Sequential (Batch=1)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Podcast Payload": {
+      "main": [
+        [
+          {
+            "node": "Render Podcast MP3 (FFmpeg)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render Podcast MP3 (FFmpeg)": {
+      "main": [
+        [
+          {
+            "node": "Execute WF-05 Review & Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "creatoros"
+    },
+    {
+      "name": "chained"
+    }
+  ]
+}

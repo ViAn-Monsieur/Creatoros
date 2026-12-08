@@ -1,0 +1,192 @@
+{
+  "id": "creatorosWFP05Ren",
+  "name": "WF-P05 Philosophy Auto-Editor & Renderer",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "manual-trigger-wfp05",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -980,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "exec-trigger-wfp05",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -980,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json || {};\nconst pid = (raw.data && raw.data.project_id) || raw.project_id || 1;\nreturn [{ json: { project_id: pid } }];"
+      },
+      "id": "resolve-pid-wfp05",
+      "name": "Resolve Project ID",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -740,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/tools/philosophy/render",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ project_id: $json.project_id }) }}",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "render-short-wfp05",
+      "name": "Render Philosophy Short MP4",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/tools/qa/inspect-media",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ file_path: $json.data.video_path }) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "id": "qa-inspect-wfp05",
+      "name": "QA Inspect Rendered Video",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -200,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ren = $('Render Philosophy Short MP4').first().json.data || {};\nconst qa = $input.first().json.data || {};\nconst msg = `✨ CreatorOS Module 2 (Philosophy Shorts) đã dựng xong clip #${ren.project_id}!\\n⏱️ Thời lượng: ${ren.duration_sec}s\\n✅ QA Media: ${qa.all_ok ? 'PASS' : 'CHECK'}\\n👉 Mở Streamlit duyệt & xuất bản: http://localhost:8501`;\nreturn [{ json: { project_id: ren.project_id, video_path: ren.video_path, chat_id: $env.TELEGRAM_CHAT_ID || '', notification_text: msg } }];"
+      },
+      "id": "prep-notify-wfp05",
+      "name": "Prepare Review Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        60,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.notification_text }}",
+        "additionalFields": {}
+      },
+      "id": "telegram-alert-wfp05",
+      "name": "Telegram: Notify Philosophy Review",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        320,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Resolve Project ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Resolve Project ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Project ID": {
+      "main": [
+        [
+          {
+            "node": "Render Philosophy Short MP4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render Philosophy Short MP4": {
+      "main": [
+        [
+          {
+            "node": "QA Inspect Rendered Video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QA Inspect Rendered Video": {
+      "main": [
+        [
+          {
+            "node": "Prepare Review Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Review Alert": {
+      "main": [
+        [
+          {
+            "node": "Telegram: Notify Philosophy Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "creatoros"
+    },
+    {
+      "name": "module-2-philosophy"
+    }
+  ]
+}
