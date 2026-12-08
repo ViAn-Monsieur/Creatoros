@@ -7,6 +7,7 @@ Covers:
 - Audio plan + placeholder SFX + visual storyboard + real FFmpeg 3-phase mixed (image + B-roll .mp4) render
 """
 
+import asyncio
 import base64
 import json
 import os
@@ -20,7 +21,13 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from app.db.database import get_connection, init_db
-from app.tools.philosophy_media_router import clear_elevenlabs_voices_cache
+from app.tools.philosophy_media_router import (
+    PhilosophyTTSRequest,
+    TTSPreviewRequest,
+    _apply_podcast_mastering,
+    _synthesize_four_tier_tts,
+    clear_elevenlabs_voices_cache,
+)
 from app.tools.philosophy_render_router import generate_ass_subtitles
 from app.tools.philosophy_visual_router import (
     _synthesize_surreal_landscape_emergency,
@@ -98,6 +105,73 @@ class TestPhilosophyRouter(unittest.TestCase):
         ass_cyan = Path(self._tmpdir.name) / "c.ass"
         generate_ass_subtitles(words, ass_cyan, subtitle_style="cyan_highlight", time_offset=0.0)
         self.assertIn("&HFFE500&", ass_cyan.read_text(encoding="utf-8"))
+
+    def test_elevenlabs_preserves_fine_speed_steps_above_provider_limit(self):
+        audio_dir = Path(self._tmpdir.name)
+        output = audio_dir / "voice.mp3"
+        response = MagicMock(status_code=200, content=b"fixture audio" * 100)
+        with (
+            patch.dict(os.environ, {"ELEVENLABS_API_KEY": "fixture-key"}),
+            patch("app.tools.philosophy_media_router._PHIL_AUDIO", audio_dir),
+            patch("app.tools.philosophy_media_router.validate_public_http_url", return_value=(True, "")),
+            patch("app.tools.philosophy_media_router.requests.post", return_value=response) as request,
+            patch("app.tools.philosophy_media_router._apply_podcast_mastering", return_value=False) as master,
+            patch("app.tools.philosophy_media_router.subprocess.run") as ffmpeg,
+        ):
+            for speed, tempo_filter in (
+                (1.21, "atempo=1.0083"),
+                (1.22, "atempo=1.0167"),
+                (1.25, "atempo=1.0417"),
+                (4.00, "atempo=2.0000,atempo=1.6667"),
+            ):
+                with self.subTest(speed=speed):
+                    result = asyncio.run(_synthesize_four_tier_tts(
+                        "Fixture narration", "contemplative", output, "fixture",
+                        preferred_provider="elevenlabs", speech_speed=speed,
+                    ))
+                    self.assertTrue(result["ok"])
+                    self.assertEqual(result["speech_speed"], speed)
+                    self.assertEqual(request.call_args.kwargs["json"]["voice_settings"]["speed"], 1.20)
+                    self.assertAlmostEqual(master.call_args.args[2] * 1.20, speed)
+                    self.assertIn(tempo_filter, ffmpeg.call_args.args[0])
+
+    def test_four_times_speed_is_supported_by_both_requests_and_ffmpeg(self):
+        request = PhilosophyTTSRequest(project_id=1, speech_speed=4.0)
+        preview = TTSPreviewRequest(speech_speed=4.0)
+        self.assertEqual(preview.speech_speed, request.speech_speed)
+        audio_dir = Path(self._tmpdir.name)
+        raw = audio_dir / "fixture.wav"
+        output = audio_dir / "fixture.mp3"
+        subprocess.run(
+            ["ffmpeg", "-y", "-f", "lavfi", "-i", "sine=frequency=250:duration=8", str(raw)],
+            capture_output=True,
+            check=True,
+        )
+        self.assertTrue(_apply_podcast_mastering(raw, output, 4.0))
+        probe = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(output)],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        # Mastering adds 300 ms before the audio and 500 ms after it.
+        self.assertAlmostEqual(float(probe.stdout), 2.8, delta=0.15)
+
+    def test_edge_tts_applies_remaining_speed_during_mastering(self):
+        audio_dir = Path(self._tmpdir.name)
+        with (
+            patch("app.tools.philosophy_media_router._PHIL_AUDIO", audio_dir),
+            patch("app.tools.philosophy_media_router._try_refined_edge_tts", return_value=True) as edge,
+            patch("app.tools.philosophy_media_router._apply_podcast_mastering", return_value=True) as master,
+        ):
+            result = asyncio.run(_synthesize_four_tier_tts(
+                "Fixture narration", "contemplative", audio_dir / "voice.mp3", "fixture",
+                preferred_provider="edge_tts", speech_speed=4.0,
+            ))
+        self.assertEqual(result["tts_provider_used"], "edge_tts")
+        self.assertEqual(result["speech_speed"], 4.0)
+        self.assertEqual(edge.await_args.args[3], 1.30)
+        self.assertAlmostEqual(master.call_args.args[2] * 1.30, 4.0)
 
     def test_visual_provider_fallback_chain_logs_provider_used(self):
         """Mock gemini_imagen -> flux_pollinations -> pexels failing so pixabay handles fallback."""

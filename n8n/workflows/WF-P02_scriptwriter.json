@@ -28,7 +28,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const raw = $input.first().json || {};\nconst pid = (raw.data && raw.data.project_id) || raw.project_id || raw.topic_id || 1;\nreturn [{ json: { project_id: pid } }];"
+        "jsCode": "const raw = $input.first().json || {};\nconst pid = (raw.data && raw.data.project_id) || raw.project_id || raw.topic_id || 1;\nreturn [{ json: {\n  project_id: pid,\n  tts_provider: raw.tts_provider || 'auto',\n  voice_id: raw.voice_id || '',\n  speech_speed: Number(raw.speech_speed || 1.05)\n} }];"
       },
       "id": "resolve-pid-wfp02",
       "name": "Resolve Project ID",
@@ -145,6 +145,19 @@
     },
     {
       "parameters": {
+        "jsCode": "const saved = $input.first().json;\nconst settings = $('Resolve Project ID').first().json;\nreturn [{ json: {\n  ...saved,\n  tts_provider: settings.tts_provider,\n  voice_id: settings.voice_id,\n  speech_speed: settings.speech_speed\n} }];"
+      },
+      "id": "ddc2c3a7-660a-49f0-9906-20d61c8df243",
+      "name": "Forward Voice Settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        420,
+        0
+      ]
+    },
+    {
+      "parameters": {
         "workflowId": {
           "__rl": true,
           "value": "creatorosWFP03Voc",
@@ -159,7 +172,7 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
-        420,
+        660,
         0
       ]
     }
@@ -254,6 +267,17 @@
       ]
     },
     "Save 4-Act Script (SQLite)": {
+      "main": [
+        [
+          {
+            "node": "Forward Voice Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Forward Voice Settings": {
       "main": [
         [
           {

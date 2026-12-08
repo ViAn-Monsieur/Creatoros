@@ -49,7 +49,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const recentData = $input.first().json.data || {};\nconst recentTitles = (recentData.topics || []).map((t) => `${t.title_vi} (${t.title_en})`);\n\nlet seedTopic = '';\nlet layoutPreset = 'fullscreen_9_16';\nlet subtitleStyle = 'yellow_highlight';\ntry {\n  const wh = $('Webhook (From Streamlit)').first().json;\n  const body = wh.body || wh || {};\n  seedTopic = body.seed_topic || '';\n  layoutPreset = body.layout_preset || layoutPreset;\n  subtitleStyle = body.subtitle_style || subtitleStyle;\n} catch (e) {}\n\nreturn [{\n  json: {\n    run_id: `phil-${Date.now()}`,\n    seed_topic: seedTopic,\n    layout_preset: layoutPreset,\n    subtitle_style: subtitleStyle,\n    recent_titles: JSON.stringify(recentTitles)\n  }\n}];"
+        "jsCode": "const recentData = $input.first().json.data || {};\nconst recentTitles = (recentData.topics || []).map((t) => `${t.title_vi} (${t.title_en})`);\n\nlet seedTopic = '';\nlet requestedRunId = '';\nlet ttsProvider = 'auto';\nlet voiceId = '';\nlet speechSpeed = 1.05;\nlet layoutPreset = 'fullscreen_9_16';\nlet subtitleStyle = 'yellow_highlight';\ntry {\n  const wh = $('Webhook (From Streamlit)').first().json;\n  const body = wh.body || wh || {};\n  seedTopic = body.seed_topic || '';\n  if (['auto', 'elevenlabs', 'gemini_tts', 'pollinations_audio', 'edge_tts'].includes(body.tts_provider)) {\n    ttsProvider = body.tts_provider;\n  }\n  if (typeof body.voice_id === 'string') voiceId = body.voice_id.trim().slice(0, 128);\n  const speed = Number(body.speech_speed);\n  if (speed >= 0.85 && speed <= 4.00) speechSpeed = speed;\n  if (typeof body.run_id === 'string' && /^phil-studio-[a-f0-9]{32}$/.test(body.run_id)) {\n    requestedRunId = body.run_id;\n  }\n  layoutPreset = body.layout_preset || layoutPreset;\n  subtitleStyle = body.subtitle_style || subtitleStyle;\n} catch (e) {}\n\nreturn [{\n  json: {\n    run_id: requestedRunId || `phil-${Date.now()}`,\n    seed_topic: seedTopic,\n    tts_provider: ttsProvider,\n    voice_id: voiceId,\n    speech_speed: speechSpeed,\n    layout_preset: layoutPreset,\n    subtitle_style: subtitleStyle,\n    recent_titles: JSON.stringify(recentTitles)\n  }\n}];"
       },
       "id": "prep-topic-input-wfp01",
       "name": "Prepare Researcher Input",
@@ -150,6 +150,19 @@
     },
     {
       "parameters": {
+        "jsCode": "const saved = $input.first().json;\nconst settings = $('Prepare Researcher Input').first().json;\nreturn [{ json: {\n  ...saved,\n  tts_provider: settings.tts_provider,\n  voice_id: settings.voice_id,\n  speech_speed: settings.speech_speed\n} }];"
+      },
+      "id": "6ff5cfaf-f4c4-4729-bfc6-8f749358b527",
+      "name": "Forward Voice Settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        420,
+        0
+      ]
+    },
+    {
+      "parameters": {
         "workflowId": {
           "__rl": true,
           "value": "creatorosWFP02Scr",
@@ -164,7 +177,7 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
-        420,
+        660,
         0
       ]
     }
@@ -259,6 +272,17 @@
       ]
     },
     "Save Topic (SQLite)": {
+      "main": [
+        [
+          {
+            "node": "Forward Voice Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Forward Voice Settings": {
       "main": [
         [
           {

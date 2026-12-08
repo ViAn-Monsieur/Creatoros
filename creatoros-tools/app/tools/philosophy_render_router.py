@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 
 from app.db.database import get_connection
 from app.tools.media_router import _probe_media
+from app.tools.philosophy_project_files import project_file_operation
 
 logger = logging.getLogger("creatoros.philosophy_render")
 
@@ -775,6 +776,7 @@ def _build_smooth_intro(
 
 
 @router.post("/tools/philosophy/render", response_model=ToolEnvelope)
+@project_file_operation(lambda payload: payload.project_id)
 def render_philosophy_short(payload: RenderPhilosophyRequest) -> ToolEnvelope:
     """Render full shake-free Philosophy Short MP4 with 64-bit sub-pixel Ken Burns & smooth xfade transitions."""
     start = time.perf_counter()

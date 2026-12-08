@@ -31,6 +31,7 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageOps, ImageStat
 from pydantic import BaseModel, Field
 
 from app.db.database import get_connection
+from app.tools.philosophy_project_files import project_file_operation
 from app.tools.visual_providers import VisualProviderManager
 
 logger = logging.getLogger("creatoros.philosophy_visual")
@@ -394,6 +395,7 @@ def _fetch_single_hook_image(
 
 
 @router.post("/tools/philosophy/assets/fetch", response_model=ToolEnvelope)
+@project_file_operation(lambda payload: payload.project_id)
 def fetch_philosophy_assets(payload: FetchAssetsRequest) -> ToolEnvelope:
     """Prepare Body assets, 8-10 real artistic Hook background images, and 1 Hero Title Card image."""
     start = time.perf_counter()
@@ -654,6 +656,7 @@ class ReplaceSceneRequest(BaseModel):
 
 
 @router.post("/tools/philosophy/assets/replace-scene", response_model=ToolEnvelope)
+@project_file_operation(lambda payload: payload.project_id)
 def replace_philosophy_scene(payload: ReplaceSceneRequest) -> ToolEnvelope:
     """Re-fetch ONE Body scene asset (used by Studio button '🔄 Đổi ảnh') without touching the others."""
     start = time.perf_counter()

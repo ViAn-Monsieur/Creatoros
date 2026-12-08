@@ -11,4 +11,4 @@ __pycache__/
 /creatoros-tools/logs/
 /creatoros-tools/output/
 /n8n/workflows/credentials/
-.streamlit/secrets.toml
+**/.streamlit/secrets.toml
